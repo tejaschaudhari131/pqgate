@@ -116,6 +116,33 @@ int main(void)
         free(tampered);
     }
 
+    /* --- signed header fields (version, counter, key_id) are bound --- */
+    if (bundle != NULL) {
+        uint8_t *mut = malloc(bundle_len);
+        EXPECT(mut != NULL, "allocate header-mutation copy");
+        if (mut != NULL) {
+            memcpy(mut, bundle, bundle_len);
+            mut[8] ^= 0x01; /* version */
+            st = pqgate_bundle_verify(mut, bundle_len, pk, 0, &next, NULL, NULL);
+            /* Parse rejects an unknown version before the signature check.
+             * The signed region is still bytes [0, 56+N), which includes
+             * version; see the counter flip below for a crypto binding proof. */
+            EXPECT_ST(st, PQGATE_ERR_UNSUPPORTED, "tampered version is rejected at parse");
+            memcpy(mut, bundle, bundle_len);
+            mut[16] ^= 0x02; /* rollback_counter */
+            st = pqgate_bundle_verify(mut, bundle_len, pk, 0, &next, NULL, NULL);
+            EXPECT_ST(st, PQGATE_ERR_SIGNATURE, "tampered counter is rejected");
+            memcpy(mut, bundle, bundle_len);
+            mut[24] ^= 0x04; /* key_id */
+            st = pqgate_bundle_verify(mut, bundle_len, pk, 0, &next, NULL, NULL);
+            /* key_id no longer matches pk, reported as wrong key before or
+             * after the signature check depending on order. Either is a reject. */
+            EXPECT(st == PQGATE_ERR_WRONG_KEY || st == PQGATE_ERR_SIGNATURE,
+                   "tampered key_id is rejected");
+            free(mut);
+        }
+    }
+
     /* --- unsigned / truncated --- */
     st = pqgate_bundle_verify(bundle, PQGATE_HEADER_LEN + payload_len, pk, 0, &next, NULL, NULL);
     EXPECT_ST(st, PQGATE_ERR_FORMAT, "unsigned / truncated bundle is rejected");

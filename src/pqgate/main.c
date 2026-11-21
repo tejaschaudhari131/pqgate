@@ -85,6 +85,7 @@ int main(int argc, char **argv)
              || strcmp(argv[i], "--auth-token") == 0)
             && i + 1 >= argc) {
             fprintf(stderr, "pqgate: missing argument for %s\n", argv[i]);
+            free((void *)cfg.auth_token);
             return 2;
         }
         if (strcmp(argv[i], "--trust") == 0) {
@@ -111,14 +112,20 @@ int main(int argc, char **argv)
             }
             if (cfg.auth_token_len == 0) {
                 fprintf(stderr, "pqgate: auth token %s is empty\n", tokpath);
+                free((void *)cfg.auth_token);
+                cfg.auth_token = NULL;
                 return 2;
             }
+        } else if (strcmp(argv[i], "--check") == 0) {
+            check = argv[++i];
         } else if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
             usage(argv[0]);
+            free((void *)cfg.auth_token);
             return 0;
         } else {
             fprintf(stderr, "pqgate: unknown argument: %s\n", argv[i]);
             usage(argv[0]);
+            free((void *)cfg.auth_token);
             return 2;
         }
     }
@@ -129,17 +136,25 @@ int main(int argc, char **argv)
         pqgate_status_t st;
         if (buf == NULL) {
             fprintf(stderr, "pqgate: cannot read %s\n", check);
+            free((void *)cfg.auth_token);
             return 1;
         }
         st = pqgate_accept_bundle(&cfg, buf, len);
         free(buf);
         if (st != PQGATE_OK) {
             fprintf(stderr, "pqgate: rejected: %s\n", pqgate_status_str(st));
+            free((void *)cfg.auth_token);
             return 1;
         }
         fprintf(stdout, "accepted\n");
+        free((void *)cfg.auth_token);
         return 0;
     }
 
-    return pqgate_run_server(&cfg) == 0 ? 0 : 1;
+    /* The server loop does not return on success. */
+    {
+        int rc = pqgate_run_server(&cfg) == 0 ? 0 : 1;
+        free((void *)cfg.auth_token);
+        return rc;
+    }
 }

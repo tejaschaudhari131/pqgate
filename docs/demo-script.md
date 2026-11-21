@@ -77,7 +77,7 @@ snippet rather than faking a denial.
 
 - Why QNX: isolation + security policies + a real resource
   manager in the path, not just “we ran Dilithium on an RTOS.”
-- Repo + license (Apache-2.0) + “runs on QNX 8.0 / QEMU.”
+- Repo + license (Apache-2.0). Say the intended target is QNX 8.0 / QEMU only after that run has actually been recorded (still TODO until the SDP is installed).
 - No production claims.
 
 ## Shot list / assets

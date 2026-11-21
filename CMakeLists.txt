@@ -95,6 +95,12 @@ if(PQGATE_BUILD_TESTS)
     WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
     ENVIRONMENT "PQGATE_BINDIR=${CMAKE_BINARY_DIR};PQGATE_ROOT=${CMAKE_SOURCE_DIR}"
     TIMEOUT 60)
+  add_test(NAME cli_check
+           COMMAND bash ${CMAKE_SOURCE_DIR}/tests/test_cli_check.sh)
+  set_tests_properties(cli_check PROPERTIES
+    WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
+    ENVIRONMENT "PQGATE_BINDIR=${CMAKE_BINARY_DIR};PQGATE_ROOT=${CMAKE_SOURCE_DIR}"
+    TIMEOUT 30)
   if(NOT CMAKE_SYSTEM_NAME STREQUAL "QNX")
     add_test(NAME qnx_resmgr_syntax
              COMMAND bash ${CMAKE_SOURCE_DIR}/tests/check_qnx_syntax.sh
