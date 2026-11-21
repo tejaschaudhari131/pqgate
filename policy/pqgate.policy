@@ -1,0 +1,52 @@
+# PQGate draft security policy for QNX SDP 8.0
+#
+# This is a starting point, not a production policy. Compile it on a
+# machine that has the SDP (secpolcompile is part of the toolchain):
+#
+#   secpolcompile -o secpol.bin policy/pqgate.policy
+#
+# Ship the binary as /proc/boot/secpol.bin (or symlink to that path)
+# and push it with secpolpush from the boot script, then start each
+# process with the matching type:
+#
+#   on -T pqgate_t  /usr/bin/pqgate ...
+#   on -T ecu_t     /usr/bin/mock_ecu ...
+#   on -T updater_t /bin/sh -c 'cat update.pqg > /dev/pqgate'
+#   on -T untrusted_t ...   # must be denied
+#
+# After a first QEMU boot, refine missing abilities with
+# secpolgenerate / secpolmonitor rather than widening this by guesswork.
+#
+# Types
+type pqgate_t;
+type updater_t;
+type ecu_t;
+type untrusted_t;
+
+# Only the gate may attach these names. Once a policy is pushed,
+# attaches that are not explicitly allowed fail (including procmgr
+# symlinks). Channels inherit the attaching process's type, so
+# /dev/pqgate is typed pqgate_t.
+allow_attach pqgate_t /dev/pqgate;
+allow_attach pqgate_t /dev/pqgate-applied;
+
+# procnto ability needed to attach a name into the pathname space.
+allow pqgate_t self:ability {
+    pathspace
+};
+
+# Authorized updater may connect to the gate's channel and write a
+# bundle. The mock ECU may connect in order to observe applied
+# updates if we later expose /dev/pqgate-applied as a second attach
+# of the same (or a child) type. An untrusted or compromised process
+# has no connect rule, so its open/write is denied.
+allow updater_t pqgate_t : channel connect;
+allow ecu_t pqgate_t : channel connect;
+
+# Ownership and POSIX permission bits applied when the gate calls
+# secpol_resmgr_attach(). These do not replace the type-based channel
+# rules above. The policy can consist of mount_point rules only if
+# you are not yet pushing a full type policy; the intended demo uses
+# both.
+mount_point 0:0 { u::rw g::r o:: } /dev/pqgate;
+mount_point 0:0 { u::r  g::r o:: } /dev/pqgate-applied;

@@ -1,0 +1,16 @@
+PQClean (https://github.com/PQClean/PQClean)
+Commit: 0586a824fc0d49df0b6b6e9179d8d15d06d0974f (main, 2026)
+Imported subset:
+  crypto_sign/ml-dsa-65/clean/*  (portable C99 ML-DSA-65 / FIPS 204)
+  common/fips202.c, common/fips202.h
+License: CC0 1.0 / public domain (see crypto_sign/ml-dsa-65/clean/LICENSE).
+Keccak/SHAKE in fips202.c is public-domain code (SUPERCOP keccakc512/simple
+and TweetFips202; authors listed in the file header).
+
+PQClean's Linux-specific common/randombytes.c was intentionally not imported.
+PQGate provides a portable randombytes implementation (Linux getrandom,
+otherwise /dev/urandom — including QNX's random service).
+
+PQClean is in maintenance; mldsa-native is a possible later alternative.
+This subset was chosen because it is small, portable C, has no pthreads
+or assembly backends, and is OSI-compatible with Apache-2.0 project code.

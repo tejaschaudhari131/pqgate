@@ -1,0 +1,26 @@
+# PQGate IFS buildfile fragment (QNX 8.0 / mkifs)
+#
+# Merge into your image buildfile after SDP 8.0 is installed.
+# Right-hand paths are on the development host — edit them.
+# Left-hand paths are in the target image.
+#
+#   mkifs buildfile qnx_sdp8.0_pqgate.ifs
+#
+# This is a sketch, not a complete buildfile (the QSTI already
+# provides procnto, libc, random, network, and a shell).
+
+# Gate, mock ECU, policy source, compiled policy (optional if you
+# compile on-target), and the trust-store public key.
+/usr/bin/pqgate=build-qnx/pqgate
+/usr/bin/mock_ecu=build-qnx/mock_ecu
+/etc/pqgate/pqgate.policy=policy/pqgate.policy
+# /proc/boot/secpol.bin=policy/secpol.bin
+/etc/pqgate/trust/root.pk=keys/root.pk
+
+[uid=0 gid=0 perms=0755] /usr/bin/pqgate
+[uid=0 gid=0 perms=0755] /usr/bin/mock_ecu
+[uid=0 gid=0 perms=0755] /etc/pqgate
+[uid=0 gid=0 perms=0700] /var/pqgate
+
+# If you keep a host-side startup hook, also install the fragment:
+# /etc/pqgate/startup.sh=qemu/startup.sh.fragment

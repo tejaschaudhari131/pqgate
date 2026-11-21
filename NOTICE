@@ -1,0 +1,21 @@
+PQGate
+Copyright 2026 Tejas Chaudhari
+
+This product includes software developed for the QNX Global Hackathon 2026.
+PQGate itself is licensed under the Apache License, Version 2.0.
+See the LICENSE file.
+
+-------------------------------------------------------------------------------
+Third-party software
+
+PQClean ML-DSA-65 (clean) and FIPS 202 SHAKE
+  https://github.com/PQClean/PQClean
+  Commit 0586a824fc0d49df0b6b6e9179d8d15d06d0974f
+  Location: third_party/pqclean/
+  License: CC0 1.0 Universal / public domain
+    (crypto_sign/ml-dsa-65/clean/LICENSE)
+  Keccak/SHAKE implementation in common/fips202.c is public-domain code
+  from SUPERCOP crypto_hash/keccakc512/simple (Ronny Van Keer) and
+  TweetFips202 (Gilles Van Assche, Daniel J. Bernstein, Peter Schwabe).
+
+This NOTICE file is provided for attribution as required by Apache-2.0.

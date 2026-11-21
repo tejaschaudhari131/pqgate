@@ -1,0 +1,29 @@
+# PQGate boot/startup fragment for QNX 8.0
+# Source or paste into the image startup script after procnto,
+# filesystems, and the random service are up.
+#
+# Compile the policy (or ship a precompiled secpol.bin):
+#   secpolcompile -o /proc/boot/secpol.bin /etc/pqgate/pqgate.policy
+#   secpolpush
+#
+# Types come from policy/pqgate.policy. Start the gate before any
+# client tries to open /dev/pqgate.
+
+# Ensure the rollback / applied directory exists.
+mkdir -p /var/pqgate /etc/pqgate/trust
+
+# Start the gate as pqgate_t so allow_attach and pathspace apply.
+on -T pqgate_t /usr/bin/pqgate \
+    --device /dev/pqgate \
+    --trust /etc/pqgate/trust \
+    --state /var/pqgate \
+    --applied /var/pqgate/applied.bin &
+
+# Dummy ECU: control loop only, no signature verification.
+on -T ecu_t /usr/bin/mock_ecu --applied /var/pqgate/applied.bin --loops 0 &
+
+# Example updater (run later, not necessarily at boot):
+# on -T updater_t /bin/sh -c 'cat /tmp/update.pqg > /dev/pqgate'
+#
+# Example denied process (for the demo):
+# on -T untrusted_t /bin/sh -c 'cat /tmp/update.pqg > /dev/pqgate'
