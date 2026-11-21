@@ -51,11 +51,11 @@ QNX cross-compile notes.
 
 | Piece | Status |
 | --- | --- |
-| ML-DSA-65 sign / verify on Linux | Working (run the tests below) |
+| ML-DSA-65 sign / verify on Linux | Working (`verify_bundle` test) |
 | Bundle format, trust store, anti-rollback | Working on the host |
-| `pqsign` host CLI | Working |
-| `pqgate --check` and POSIX socket fallback | Working on the host |
-| QNX resource manager + `secpol` | Source is written; needs SDP 8.0 / `qcc` |
+| `pqsign` host CLI (keygen / sign / verify / submit) | Working |
+| `pqgate` POSIX socket daemon + `scripts/demo.sh` | Working on the host |
+| QNX resource manager + `secpol` | Source reviewed vs 8.0 docs and syntax-checked with stub headers; needs SDP 8.0 / `qcc` |
 | Demo on QEMU | Not run yet (license + SDP required) |
 
 ## Host build (Linux, no QNX SDP required)
@@ -66,8 +66,16 @@ cmake --build build
 ctest --test-dir build --output-on-failure
 ```
 
-The test signs a bundle, verifies it, and rejects a tampered
-payload, a rollback, and a wrong-key signature.
+`ctest` runs the unit tests, the end-to-end host storyboard
+(`scripts/demo.sh`: daemon + mock ECU + pqsign, including an
+unauthorized-client deny as a stand-in for `secpol`), and a
+`gcc` syntax check of the QNX resource-manager path.
+
+Or run the storyboard directly:
+
+```bash
+./scripts/demo.sh
+```
 
 Manual walk-through with the CLI:
 
@@ -106,11 +114,24 @@ placeholders until the license is on the machine.
 
 ## Demo
 
-The intended sub-3-minute video is storyboarded in
-[docs/demo-script.md](docs/demo-script.md): a valid update is
-accepted, tampered / rollback / unsigned bundles are rejected, and
-a compromised process is blocked by `secpol`. The control loop
-keeps running either way.
+On the host, `scripts/demo.sh` is the full storyboard (valid
+accept; tampered / rollback / wrong-key / unsigned reject;
+unauthorized client denied; ECU loop still running).
+
+The intended sub-3-minute **QNX** video is storyboarded in
+[docs/demo-script.md](docs/demo-script.md). It has not been
+recorded on QEMU yet.
+
+## Further docs
+
+- [docs/architecture.md](docs/architecture.md) — data path and mermaid diagram
+- [docs/feasibility.md](docs/feasibility.md) — liboqs vs vendored ML-DSA-65
+- [docs/setup-qnx.md](docs/setup-qnx.md) — license, SDP 8.0, QEMU
+- [docs/qnx-compile-notes.md](docs/qnx-compile-notes.md) — remaining `qcc` risks
+- [SECURITY.md](SECURITY.md) — STRIDE threat model and out-of-scope list
+- [CONTRIBUTING.md](CONTRIBUTING.md) — host/QNX build notes
+- [docs/devpost-writeup.md](docs/devpost-writeup.md) — draft Devpost text
+- [docs/codelab-draft.md](docs/codelab-draft.md) — draft Best Codelab outline
 
 ## License
 

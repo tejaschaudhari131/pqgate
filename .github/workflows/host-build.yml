@@ -1,0 +1,31 @@
+# Host-only CI: Linux build, unit tests, end-to-end demo, and a
+# gcc syntax check of the QNX resource-manager path (stub headers).
+# This workflow does not install the QNX SDP and does not prove
+# that pqgate runs on a QNX target.
+name: host-build
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake ninja-build build-essential
+
+      - name: Configure
+        run: cmake -S . -B build -G Ninja
+
+      - name: Build
+        run: cmake --build build
+
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
