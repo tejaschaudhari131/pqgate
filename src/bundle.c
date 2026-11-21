@@ -47,6 +47,7 @@ const char *pqgate_status_str(pqgate_status_t st)
     case PQGATE_ERR_CRYPTO:    return "crypto operation failed";
     case PQGATE_ERR_NOMEM:     return "out of memory";
     case PQGATE_ERR_USAGE:     return "invalid argument";
+    case PQGATE_ERR_DENIED:    return "access denied";
     default:                   return "unknown error";
     }
 }

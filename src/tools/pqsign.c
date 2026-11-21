@@ -1,10 +1,14 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 #include "pqgate/bundle.h"
 #include "trust.h"
+#include "hostproto.h"
 
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <signal.h>
+#include <unistd.h>
 
 static void usage(const char *argv0)
 {
@@ -15,11 +19,15 @@ static void usage(const char *argv0)
             "  %s keygen --pk FILE --sk FILE\n"
             "  %s sign   --sk FILE --pk FILE --counter N --in PAYLOAD --out BUNDLE\n"
             "  %s verify --pk FILE --counter-was N --in BUNDLE\n"
+            "  %s submit --in BUNDLE [--socket PATH] [--auth-token FILE]\n"
             "\n"
             "`sign` needs the matching public key so the bundle can carry the\n"
             "correct key_id (SHAKE256(pk)[:16]). `verify` is a host-side check;\n"
-            "it does not update on-target rollback state (use pqgate --check).\n",
-            argv0, argv0, argv0);
+            "it does not update on-target rollback state (use pqgate --check).\n"
+            "`submit` talks to the pqgate host daemon over a Unix socket\n"
+            "(stand-in for writing to /dev/pqgate). Omit --auth-token to\n"
+            "exercise the unauthorized-client path.\n",
+            argv0, argv0, argv0, argv0);
 }
 
 static uint8_t *read_file(const char *path, size_t *len)
@@ -185,10 +193,74 @@ static int cmd_verify(const char *pk_path, const char *in_path, uint32_t last)
     return 0;
 }
 
+
+static uint8_t *load_token(const char *path, size_t *len)
+{
+    uint8_t *tok = read_file(path, len);
+    if (tok == NULL) {
+        return NULL;
+    }
+    if (*len > 0 && tok[*len - 1] == '\n') {
+        (*len)--;
+    }
+    return tok;
+}
+
+static int cmd_submit(const char *in_path, const char *socket_path, const char *token_path)
+{
+    uint8_t *bundle = NULL;
+    size_t bundle_len = 0;
+    uint8_t *token = NULL;
+    size_t token_len = 0;
+    const char *sock = (socket_path != NULL) ? socket_path : "/tmp/pqgate.sock";
+    int fd;
+    pqgate_status_t st;
+    int rc = 1;
+
+    if (in_path == NULL) {
+        fprintf(stderr, "pqsign submit: --in is required\n");
+        return 2;
+    }
+    bundle = read_file(in_path, &bundle_len);
+    if (bundle == NULL) {
+        return 1;
+    }
+    if (token_path != NULL) {
+        token = load_token(token_path, &token_len);
+        if (token == NULL) {
+            free(bundle);
+            return 1;
+        }
+    }
+
+    /* If the server closes early, a write must not kill the process. */
+    (void)signal(SIGPIPE, SIG_IGN);
+    fd = pqgate_host_connect(sock);
+    if (fd < 0) {
+        fprintf(stderr, "pqsign submit: connect %s: %s\n", sock, strerror(errno));
+        free(bundle);
+        free(token);
+        return 1;
+    }
+    st = pqgate_host_send(fd, bundle, bundle_len, token, token_len);
+    close(fd);
+    if (st != PQGATE_OK) {
+        fprintf(stderr, "rejected: %s\n", pqgate_status_str(st));
+        goto done;
+    }
+    fprintf(stdout, "accepted\n");
+    rc = 0;
+done:
+    free(bundle);
+    free(token);
+    return rc;
+}
+
 int main(int argc, char **argv)
 {
     const char *cmd;
     const char *pk = NULL, *sk = NULL, *in = NULL, *out = NULL;
+    const char *socket_path = NULL, *token_path = NULL;
     int have_counter = 0;
     uint32_t counter = 0;
     int i;
@@ -207,7 +279,9 @@ int main(int argc, char **argv)
         if ((strcmp(argv[i], "--pk") == 0 || strcmp(argv[i], "--sk") == 0
              || strcmp(argv[i], "--in") == 0 || strcmp(argv[i], "--out") == 0
              || strcmp(argv[i], "--counter") == 0
-             || strcmp(argv[i], "--counter-was") == 0)
+             || strcmp(argv[i], "--counter-was") == 0
+             || strcmp(argv[i], "--socket") == 0
+             || strcmp(argv[i], "--auth-token") == 0)
             && i + 1 >= argc) {
             fprintf(stderr, "pqsign: missing argument for %s\n", argv[i]);
             return 2;
@@ -220,6 +294,10 @@ int main(int argc, char **argv)
             in = argv[++i];
         } else if (strcmp(argv[i], "--out") == 0) {
             out = argv[++i];
+        } else if (strcmp(argv[i], "--socket") == 0) {
+            socket_path = argv[++i];
+        } else if (strcmp(argv[i], "--auth-token") == 0) {
+            token_path = argv[++i];
         } else if (strcmp(argv[i], "--counter") == 0
                    || strcmp(argv[i], "--counter-was") == 0) {
             char *end = NULL;
@@ -248,6 +326,9 @@ int main(int argc, char **argv)
     }
     if (strcmp(cmd, "verify") == 0) {
         return cmd_verify(pk, in, have_counter ? counter : 0);
+    }
+    if (strcmp(cmd, "submit") == 0) {
+        return cmd_submit(in, socket_path, token_path);
     }
 
     fprintf(stderr, "pqsign: unknown command: %s\n", cmd);

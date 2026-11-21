@@ -20,6 +20,7 @@ static void usage(const char *argv0)
             "  --applied PATH    Where a successfully verified payload is published\n"
             "  --device PATH     QNX device path (default /dev/pqgate)\n"
             "  --socket PATH     POSIX host socket (default /tmp/pqgate.sock)\n"
+            "  --auth-token FILE Host stand-in for secpol: require this token\n"
             "  --check FILE      Verify a single bundle, update state, then exit\n"
             "  -h, --help        Show this help\n"
             "\n"
@@ -80,7 +81,8 @@ int main(int argc, char **argv)
     for (i = 1; i < argc; i++) {
         if ((strcmp(argv[i], "--trust") == 0 || strcmp(argv[i], "--state") == 0
              || strcmp(argv[i], "--applied") == 0 || strcmp(argv[i], "--device") == 0
-             || strcmp(argv[i], "--socket") == 0 || strcmp(argv[i], "--check") == 0)
+             || strcmp(argv[i], "--socket") == 0 || strcmp(argv[i], "--check") == 0
+             || strcmp(argv[i], "--auth-token") == 0)
             && i + 1 >= argc) {
             fprintf(stderr, "pqgate: missing argument for %s\n", argv[i]);
             return 2;
@@ -95,8 +97,22 @@ int main(int argc, char **argv)
             cfg.device = argv[++i];
         } else if (strcmp(argv[i], "--socket") == 0) {
             cfg.socket_path = argv[++i];
-        } else if (strcmp(argv[i], "--check") == 0) {
-            check = argv[++i];
+        } else if (strcmp(argv[i], "--auth-token") == 0) {
+            const char *tokpath = argv[++i];
+            cfg.auth_token = read_file(tokpath, &cfg.auth_token_len);
+            if (cfg.auth_token == NULL) {
+                fprintf(stderr, "pqgate: cannot read auth token %s\n", tokpath);
+                return 2;
+            }
+            /* Allow a trailing newline from `echo secret > token`. */
+            if (cfg.auth_token_len > 0 &&
+                cfg.auth_token[cfg.auth_token_len - 1] == '\n') {
+                cfg.auth_token_len--;
+            }
+            if (cfg.auth_token_len == 0) {
+                fprintf(stderr, "pqgate: auth token %s is empty\n", tokpath);
+                return 2;
+            }
         } else if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
             usage(argv[0]);
             return 0;

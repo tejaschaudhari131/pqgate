@@ -61,12 +61,14 @@ target_link_libraries(pqgate PRIVATE pqgate_core)
 if(CMAKE_SYSTEM_NAME STREQUAL "QNX")
   # secpol_resmgr_attach lives in libsecpol; -lsocket is already in the toolchain.
   target_link_libraries(pqgate PRIVATE secpol)
+else()
+  target_sources(pqgate PRIVATE src/hostproto.c)
 endif()
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(pqgate PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
-add_executable(pqsign src/tools/pqsign.c)
+add_executable(pqsign src/tools/pqsign.c src/hostproto.c)
 target_link_libraries(pqsign PRIVATE pqgate_core)
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(pqsign PRIVATE -Wall -Wextra -Wpedantic)
@@ -87,4 +89,15 @@ if(PQGATE_BUILD_TESTS)
     target_compile_options(test_verify PRIVATE -Wall -Wextra -Wpedantic -Wno-format-truncation)
   endif()
   add_test(NAME verify_bundle COMMAND test_verify)
+  add_test(NAME host_demo
+           COMMAND bash ${CMAKE_SOURCE_DIR}/scripts/demo.sh)
+  set_tests_properties(host_demo PROPERTIES
+    WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
+    ENVIRONMENT "PQGATE_BINDIR=${CMAKE_BINARY_DIR};PQGATE_ROOT=${CMAKE_SOURCE_DIR}"
+    TIMEOUT 60)
+  if(NOT CMAKE_SYSTEM_NAME STREQUAL "QNX")
+    add_test(NAME qnx_resmgr_syntax
+             COMMAND bash ${CMAKE_SOURCE_DIR}/tests/check_qnx_syntax.sh
+                     ${CMAKE_SOURCE_DIR})
+  endif()
 endif()

@@ -17,7 +17,8 @@ typedef enum {
     PQGATE_ERR_IO = 7,
     PQGATE_ERR_CRYPTO = 8,
     PQGATE_ERR_NOMEM = 9,
-    PQGATE_ERR_USAGE = 10
+    PQGATE_ERR_USAGE = 10,
+    PQGATE_ERR_DENIED = 11  /* unauthorized client (host stand-in for secpol) */
 } pqgate_status_t;
 
 const char *pqgate_status_str(pqgate_status_t st);

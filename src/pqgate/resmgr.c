@@ -109,6 +109,8 @@ struct pqgate_ocb;
 #include <sys/dispatch.h>
 #include <sys/neutrino.h>
 #include <sys/resmgr.h>
+#include <sys/procmgr.h>
+#include <sys/stat.h>
 #include <fcntl.h>
 #include <unistd.h>
 #include <secpol/secpol.h>
@@ -155,8 +157,12 @@ static int io_write(resmgr_context_t *ctp, io_write_t *msg, pqgate_ocb_t *ocb)
         _IO_SET_WRITE_NBYTES(ctp, 0);
         return EOK;
     }
-    if (nbytes > PQGATE_MAX_PAYLOAD + PQGATE_HEADER_LEN + PQGATE_SIG_LEN) {
-        return EFBIG;
+    {
+        size_t max = (size_t)PQGATE_MAX_PAYLOAD + (size_t)PQGATE_HEADER_LEN
+                     + (size_t)PQGATE_SIG_LEN;
+        if (nbytes > max || ocb->len > max - nbytes) {
+            return EFBIG;
+        }
     }
     need = ocb->len + nbytes;
     if (need > ocb->cap) {
@@ -180,20 +186,45 @@ static int io_write(resmgr_context_t *ctp, io_write_t *msg, pqgate_ocb_t *ocb)
     return EOK;
 }
 
+static int status_to_errno(pqgate_status_t st)
+{
+    switch (st) {
+    case PQGATE_OK:              return EOK;
+    case PQGATE_ERR_DENIED:      return EACCES;
+    case PQGATE_ERR_ROLLBACK:    return EPERM;
+    case PQGATE_ERR_NOMEM:       return ENOMEM;
+    case PQGATE_ERR_IO:          return EIO;
+    case PQGATE_ERR_SIGNATURE:
+    case PQGATE_ERR_FORMAT:
+    case PQGATE_ERR_UNSUPPORTED:
+    case PQGATE_ERR_UNKNOWN_KEY:
+    case PQGATE_ERR_WRONG_KEY:   return EBADMSG;
+    default:                     return EINVAL;
+    }
+}
+
 static int io_close_ocb(resmgr_context_t *ctp, void *reserved, pqgate_ocb_t *ocb)
 {
-    (void)ctp;
-    (void)reserved;
+    int rc;
+    pqgate_status_t st = PQGATE_OK;
+
     if (ocb->len > 0) {
-        ocb->last_status = pqgate_accept_bundle(g_cfg, ocb->buf, ocb->len);
-        if (ocb->last_status == PQGATE_OK) {
+        st = pqgate_accept_bundle(g_cfg, ocb->buf, ocb->len);
+        ocb->last_status = st;
+        if (st == PQGATE_OK) {
             fprintf(stderr, "pqgate: accepted update (%zu bytes)\n", ocb->len);
         } else {
             fprintf(stderr, "pqgate: rejected update: %s\n",
-                    pqgate_status_str(ocb->last_status));
+                    pqgate_status_str(st));
         }
     }
-    return iofunc_close_ocb_default(ctp, reserved, (iofunc_ocb_t *)ocb);
+    /* iofunc_close_ocb_default frees the OCB (via ocb_free) because
+     * iofunc_ocb_t is the first field. Do not use `ocb` after this. */
+    rc = iofunc_close_ocb_default(ctp, reserved, (iofunc_ocb_t *)ocb);
+    if (rc != EOK) {
+        return rc;
+    }
+    return status_to_errno(st);
 }
 
 static int io_read(resmgr_context_t *ctp, io_read_t *msg, pqgate_ocb_t *ocb)
@@ -234,15 +265,13 @@ int pqgate_run_server(const pqgate_server_cfg_t *cfg)
     dispatch_context_t *ctp;
     resmgr_connect_funcs_t connect_func;
     resmgr_io_funcs_t io_func;
+    resmgr_attr_t rattr;
     static iofunc_attr_t attr;
-    static iofunc_funcs_t ocb_funcs = {
-        _IOFUNC_NFUNCS,
-        pqgate_ocb_calloc,
-        pqgate_ocb_free
-    };
-    static iofunc_mount_t mount = { 0 };
+    static iofunc_funcs_t ocb_funcs;
+    static iofunc_mount_t mount;
     const char *path;
     int id;
+    int able;
 
     if (cfg == NULL) {
         return -1;
@@ -250,16 +279,41 @@ int pqgate_run_server(const pqgate_server_cfg_t *cfg)
     g_cfg = cfg;
     path = (cfg->device != NULL) ? cfg->device : "/dev/pqgate";
 
+    /* PATHSPACE is required to register /dev/pqgate. PUBLIC_CHANNEL is
+     * required for a non-private dispatch channel. When a secpol is
+     * already pushed, these may already be granted to pqgate_t and this
+     * call can return EPERM; attach is still attempted. */
+    able = procmgr_ability(0,
+            PROCMGR_ADN_ROOT | PROCMGR_AOP_ALLOW | PROCMGR_AID_PATHSPACE,
+            PROCMGR_ADN_ROOT | PROCMGR_AOP_ALLOW | PROCMGR_AID_PUBLIC_CHANNEL,
+            PROCMGR_AID_EOL);
+    if (able != EOK) {
+        fprintf(stderr, "pqgate: procmgr_ability(PATHSPACE/PUBLIC_CHANNEL) "
+                        "returned %d (%s); continuing (a pushed policy may "
+                        "already grant them)\n",
+                able, strerror(errno));
+    }
+
     dpp = dispatch_create_channel(-1, DISPATCH_FLAG_NOLOCK);
     if (dpp == NULL) {
         fprintf(stderr, "pqgate: dispatch_create_channel failed: %s\n", strerror(errno));
         return -1;
     }
 
+    memset(&ocb_funcs, 0, sizeof(ocb_funcs));
+    ocb_funcs.nfuncs = _IOFUNC_NFUNCS;
+    ocb_funcs.ocb_calloc = pqgate_ocb_calloc;
+    ocb_funcs.ocb_free = pqgate_ocb_free;
+
+    if (iofunc_mount_init(&mount, sizeof(mount)) != 0) {
+        fprintf(stderr, "pqgate: iofunc_mount_init failed: %s\n", strerror(errno));
+        return -1;
+    }
+    mount.funcs = &ocb_funcs;
+    mount.conf |= IOFUNC_PC_ACL | IOFUNC_PC_CHOWN_RESTRICTED;
+
     iofunc_func_init(_RESMGR_CONNECT_NFUNCS, &connect_func,
                      _RESMGR_IO_NFUNCS, &io_func);
-    mount.funcs = &ocb_funcs;
-    mount.conf = IOFUNC_PC_ACL;
     iofunc_attr_init(&attr, S_IFNAM | 0660, 0, 0);
     attr.mount = &mount;
 
@@ -267,8 +321,15 @@ int pqgate_run_server(const pqgate_server_cfg_t *cfg)
     io_func.read = io_read;
     io_func.close_ocb = io_close_ocb;
 
+    /* A typical signed bundle is >3 KiB (ML-DSA-65 sig is 3309 bytes).
+     * Set a receive buffer large enough for a small demo write in one
+     * message; io_write still accumulates chunked writes. */
+    memset(&rattr, 0, sizeof(rattr));
+    rattr.nparts_max = 1;
+    rattr.msg_max_size = 64 * 1024;
+
     /* secpol_resmgr_attach behaves like resmgr_attach if no policy is present. */
-    id = secpol_resmgr_attach(NULL, dpp, NULL, path, _FTYPE_ANY, 0,
+    id = secpol_resmgr_attach(NULL, dpp, &rattr, path, _FTYPE_ANY, 0,
                               &connect_func, &io_func, &attr, NULL);
     if (id == -1) {
         fprintf(stderr, "pqgate: secpol_resmgr_attach(%s) failed: %s\n",
@@ -284,6 +345,9 @@ int pqgate_run_server(const pqgate_server_cfg_t *cfg)
     }
     for (;;) {
         if (dispatch_block(ctp) == NULL) {
+            if (errno == EINTR) {
+                continue;
+            }
             fprintf(stderr, "pqgate: dispatch_block failed: %s\n", strerror(errno));
             return -1;
         }
@@ -293,108 +357,39 @@ int pqgate_run_server(const pqgate_server_cfg_t *cfg)
 
 #else /* !__QNX__ — POSIX host fallback */
 
+#include "hostproto.h"
+
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
 #include <unistd.h>
 
-static int read_full(int fd, void *buf, size_t n)
-{
-    uint8_t *p = buf;
-    size_t off = 0;
-    while (off < n) {
-        ssize_t r = read(fd, p + off, n - off);
-        if (r < 0) {
-            if (errno == EINTR) {
-                continue;
-            }
-            return -1;
-        }
-        if (r == 0) {
-            return -1;
-        }
-        off += (size_t)r;
-    }
-    return 0;
-}
-
-static int write_full(int fd, const void *buf, size_t n)
-{
-    const uint8_t *p = buf;
-    size_t off = 0;
-    while (off < n) {
-        ssize_t w = write(fd, p + off, n - off);
-        if (w < 0) {
-            if (errno == EINTR) {
-                continue;
-            }
-            return -1;
-        }
-        off += (size_t)w;
-    }
-    return 0;
-}
-
-static uint32_t load_le32(const uint8_t *p)
-{
-    return (uint32_t)p[0]
-         | ((uint32_t)p[1] << 8)
-         | ((uint32_t)p[2] << 16)
-         | ((uint32_t)p[3] << 24);
-}
-
-static void store_le32(uint8_t *p, uint32_t v)
-{
-    p[0] = (uint8_t)v;
-    p[1] = (uint8_t)(v >> 8);
-    p[2] = (uint8_t)(v >> 16);
-    p[3] = (uint8_t)(v >> 24);
-}
-
-/* Host protocol (little-endian):
- *   request:  uint32 length + `length` bytes (the bundle)
- *   response: uint32 status  (pqgate_status_t)
- *
- * This is a stand-in for writing to /dev/pqgate so the verify path
- * can be exercised on Linux before the QNX SDP is installed.
- */
 static void handle_client(int fd, const pqgate_server_cfg_t *cfg)
 {
-    uint8_t lenb[4];
-    uint32_t length;
-    uint8_t *bundle;
+    uint8_t *bundle = NULL;
+    size_t length = 0;
     pqgate_status_t st;
-    uint8_t stb[4];
 
-    if (read_full(fd, lenb, 4) != 0) {
-        return;
-    }
-    length = load_le32(lenb);
-    if (length == 0 || length > PQGATE_MAX_PAYLOAD + PQGATE_HEADER_LEN + PQGATE_SIG_LEN) {
-        st = PQGATE_ERR_FORMAT;
-        store_le32(stb, (uint32_t)st);
-        (void)write_full(fd, stb, 4);
-        return;
-    }
-    bundle = malloc(length);
-    if (bundle == NULL) {
-        st = PQGATE_ERR_NOMEM;
-        store_le32(stb, (uint32_t)st);
-        (void)write_full(fd, stb, 4);
-        return;
-    }
-    if (read_full(fd, bundle, length) != 0) {
+    st = pqgate_host_recv(fd, cfg->auth_token, cfg->auth_token_len, &bundle, &length);
+    if (st != PQGATE_OK) {
+        if (st == PQGATE_ERR_DENIED) {
+            fprintf(stderr, "pqgate: unauthorized client: access denied "
+                            "(host stand-in for secpol connect deny)\n");
+        } else {
+            fprintf(stderr, "pqgate: rejected request: %s\n", pqgate_status_str(st));
+        }
+        (void)pqgate_host_reply(fd, st);
         free(bundle);
         return;
     }
+
     st = pqgate_accept_bundle(cfg, bundle, length);
     if (st == PQGATE_OK) {
-        fprintf(stderr, "pqgate: accepted update (%u bytes)\n", length);
+        fprintf(stderr, "pqgate: accepted update (%zu bytes)\n", length);
     } else {
         fprintf(stderr, "pqgate: rejected update: %s\n", pqgate_status_str(st));
     }
-    store_le32(stb, (uint32_t)st);
-    (void)write_full(fd, stb, 4);
+    (void)pqgate_host_reply(fd, st);
     free(bundle);
 }
 
@@ -421,7 +416,7 @@ int pqgate_run_server(const pqgate_server_cfg_t *cfg)
         close(sfd);
         return -1;
     }
-    strncpy(addr.sun_path, sock, sizeof(addr.sun_path) - 1);
+    memcpy(addr.sun_path, sock, strlen(sock) + 1);
     unlink(sock);
     if (bind(sfd, (struct sockaddr *)&addr, sizeof(addr)) != 0) {
         perror("bind");
@@ -435,6 +430,9 @@ int pqgate_run_server(const pqgate_server_cfg_t *cfg)
         return -1;
     }
     fprintf(stderr, "pqgate: listening on unix socket %s (host fallback; QNX uses /dev/pqgate)\n", sock);
+    if (cfg->auth_token_len > 0) {
+        fprintf(stderr, "pqgate: auth token required (secpol stand-in)\n");
+    }
 
     for (;;) {
         int cfd = accept(sfd, NULL, NULL);

@@ -14,6 +14,10 @@ typedef struct {
     const char *trust_dir;
     const char *state_dir;
     const char *applied_path;
+    /* Host-only stand-in for a secpol connect allow: if token_len > 0,
+     * clients must present this token. Unused on QNX (policy does it). */
+    const uint8_t *auth_token;
+    size_t auth_token_len;
 } pqgate_server_cfg_t;
 
 /* Verify one in-memory bundle against the trust store and rollback
