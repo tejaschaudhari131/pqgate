@@ -160,6 +160,7 @@ the **public** key is staged for the target.
 - [docs/architecture.md](docs/architecture.md) — components, bundle format, data path
 - [docs/feasibility.md](docs/feasibility.md) — liboqs vs vendored ML-DSA-65
 - [docs/setup-qnx.md](docs/setup-qnx.md) — license, SDP 8.0, QEMU
+- [docs/fast-path-qnx.md](docs/fast-path-qnx.md) — copy-paste runbook: SDP 8.0 install, QSTI on QEMU, qcc build, run, record
 - [docs/qnx-compile-notes.md](docs/qnx-compile-notes.md) — remaining `qcc` risks
 - [SECURITY.md](SECURITY.md) — STRIDE threat model and out-of-scope list
 - [docs/devpost-writeup.md](docs/devpost-writeup.md) — submission text
