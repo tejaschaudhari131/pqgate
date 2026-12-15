@@ -165,6 +165,7 @@ the **public** key is staged for the target.
 - [docs/devpost-writeup.md](docs/devpost-writeup.md) — submission text
 - [docs/demo-script.md](docs/demo-script.md) — demo video script
 - [docs/codelab-draft.md](docs/codelab-draft.md) — codelab draft
+- [docs/linux-run-output.txt](docs/linux-run-output.txt) — captured output of a fresh-clone build, tests, demo and staging run (14 Dec 2026)
 
 ## License
 

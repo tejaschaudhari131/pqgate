@@ -1,0 +1,92 @@
+$ cmake -S . -B build && cmake --build build -j
+[ 42%] Built target mldsa65
+[ 57%] Built target pqgate_core
+[ 80%] Built target mock_ecu
+[ 92%] Built target test_verify
+[100%] Built target pqgate
+[100%] Built target pqsign
+$ ctest --test-dir build --output-on-failure
+1/5 Test #1: verify_bundle ....................   Passed    0.01 sec
+2/5 Test #2: host_demo ........................   Passed    0.15 sec
+3/5 Test #3: cli_check ........................   Passed    0.01 sec
+4/5 Test #4: qnx_stage ........................   Passed    0.09 sec
+5/5 Test #5: qnx_resmgr_syntax ................   Passed    0.02 sec
+100% tests passed, 0 tests failed out of 5
+$ ./scripts/demo.sh
+==> keygen + sign (valid, tampered, wrong-key, unsigned)
+algorithm: ML-DSA-65
+key_id: 0b843fa0d20723ff02fa472a67aa93ae
+pk: /tmp/pqgate-demo.ffXO7r/trust/root.pk
+sk: /tmp/pqgate-demo.ffXO7r/root.sk
+wrote /tmp/pqgate-demo.ffXO7r/good.pqg (3381 bytes, counter 1)
+==> start pqgate daemon + mock_ecu
+==> 1. valid update accepted
+    accepted
+OK: valid update accepted and published to mock_ecu
+==> 2. tampered payload rejected
+    rejected: signature verification failed
+OK: tampered rejected (signature verification failed)
+==> 3. rollback / replay rejected
+    rejected: rollback counter rejected
+OK: rollback rejected (rollback counter rejected)
+==> 4. wrong key rejected
+    rejected: unknown key id
+OK: wrong-key rejected (unknown key id)
+==> 5. unsigned / truncated rejected
+    rejected: malformed bundle
+OK: unsigned rejected (malformed bundle)
+==> 6. unauthorized client (no token; stand-in for secpol deny)
+    rejected: access denied
+OK: unauthorized rejected (access denied)
+OK: mock_ecu safety loop still running after rejects
+
+PQGate host demo: all storyboard steps passed
+  workdir: /tmp/pqgate-demo.ffXO7r
+  gate log: /tmp/pqgate-demo.ffXO7r/pqgate.log
+  ecu log:  /tmp/pqgate-demo.ffXO7r/ecu.log
+$ ./scripts/qnx-stage.sh
+==> demo root key (private key kept in /tmp/pqfresh/keys, not staged)
+algorithm: ML-DSA-65
+key_id: eb5eeb0fe955ab41b4f7fc18438914f9
+pk: /tmp/pqfresh/keys/root.pk
+sk: /tmp/pqfresh/keys/root.sk
+==> sign update bundles for the target
+wrote /tmp/pqfresh/stage-qnx/tmp/updates/good.pqg (3381 bytes, counter 1)
+wrote /tmp/pqfresh/stage-qnx/tmp/updates/good-v2.pqg (3381 bytes, counter 2)
+==> host-side verify against the staged trust key
+  good.pqg       expect=ok   counter_was=0  accepted (counter 1, payload 16 bytes)
+  good-v2.pqg    expect=ok   counter_was=1  accepted (counter 2, payload 16 bytes)
+  tampered.pqg   expect=fail counter_was=0  rejected: signature verification failed
+  wrongkey.pqg   expect=fail counter_was=0  rejected: key id does not match public key
+  unsigned.pqg   expect=fail counter_was=0  rejected: malformed bundle
+  good.pqg       expect=fail counter_was=1  rejected: rollback counter rejected
+==> QNX policy, startup and buildfile fragments
+
+PQGate QNX 8.0 deployment stage
+generated: 2026-12-15T00:06:34Z
+target binaries: host-only (no QNX binaries found in /tmp/pqfresh/build-qnx; build them with cmake/qnx.toolchain.cmake)
+algorithm: ML-DSA-65 (FIPS 204)
+
+files (target path = path under this directory):
+  /etc/pqgate/pqgate.policy            2020 bytes  sha256 64639cd5dfd50bd4
+  /etc/pqgate/startup.sh               1082 bytes  sha256 501a585bc23366c0
+  /etc/pqgate/trust/root.pk            1952 bytes  sha256 0d585d96c95e9fcf
+  /pqgate.build                        1068 bytes  sha256 660f79401d11b05d
+  /tmp/updates/fw-v1.bin                 16 bytes  sha256 647507752bb6078b
+  /tmp/updates/good-v2.pqg             3381 bytes  sha256 48417aba9a6c7a92
+  /tmp/updates/good.pqg                3381 bytes  sha256 d0ab5463da979764
+  /tmp/updates/tampered.pqg            3381 bytes  sha256 b1d2f76a935d2106
+  /tmp/updates/unsigned.pqg              64 bytes  sha256 a8570f9129da02b1
+  /tmp/updates/wrongkey.pqg            3381 bytes  sha256 aeec1c324e2dc006
+
+policy: compile with the SDP host tool, then ship it in the IFS (see pqgate.build):
+  secpolcompile -o secpol.bin etc/pqgate/pqgate.policy   # -> /proc/boot/secpol.bin
+on the QNX target (as root, after copying this tree to /):
+  secpolpush
+  sh /etc/pqgate/startup.sh
+  on -T updater_t   /bin/sh -c 'cat /tmp/updates/good.pqg > /dev/pqgate'      # accepted
+  on -T updater_t   /bin/sh -c 'cat /tmp/updates/tampered.pqg > /dev/pqgate'  # rejected
+  on -T untrusted_t /bin/sh -c 'cat /tmp/updates/good-v2.pqg > /dev/pqgate'   # denied by secpol
+or merge pqgate.build into an IFS buildfile and run mkifs.
+
+qnx-stage: OK -> /tmp/pqfresh/stage-qnx
