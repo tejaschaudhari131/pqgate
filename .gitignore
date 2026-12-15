@@ -24,3 +24,19 @@ CMakeUserPresets.json
 *.swp
 .idea/
 .vscode/
+
+# Real QNX run evidence is added only after review (may contain host paths,
+# IPs, licence details). Keep it out of git until Tejas decides to publish it.
+/docs/evidence/
+*.log
+/logs/
+.env
+.env.*
+*.pem
+*.key
+id_rsa*
+id_ed25519*
+secpol.bin
+*.ifs
+*.img
+*.vmdk

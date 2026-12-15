@@ -60,9 +60,7 @@ ECDSA) are retired because of quantum attacks. NIST standardised
 ML-DSA (FIPS 204) in 2024. I wanted to put a post-quantum signature
 check in the place QNX is good at — a dedicated resource manager behind
 a security policy — instead of burying crypto inside the updater or the
-control loop. My earlier research includes a survey of post-quantum
-cryptography, so this was a chance to turn that into running code with
-a deliberately tight scope.
+control loop. **[TODO-confirm: Tejas to confirm or delete]** My earlier research includes a survey of post-quantum cryptography, so this was a chance to turn that into running code with a deliberately tight scope.
 
 ### What it does
 
@@ -189,7 +187,7 @@ qnx-resource-manager, qemu, bash, python
 
 ## Significantly updated during the Submission Period?
 
-New project: the first commit is 20 Nov 2026, after the 2 Nov 2026
+New project: the first commit is 20 Nov 2026 (**TODO-confirm: Tejas to verify the date**), after the 2 Nov 2026
 start of the Submission Period. All code was written during the
 hackathon (the vendored PQClean files are third-party, CC0, credited in
 `NOTICE`).

@@ -1,24 +1,6 @@
-# Codelab outline (draft)
-
-Aimed at the QNX hackathon **Best Codelab** bonus and a later
-contribution to [qnx/codelabs](https://github.com/qnx/codelabs)
-([published site](https://qnx.github.io/codelabs/)). Official
-codelabs are Markdown under `codelabs/markdown/<id>/` with a
-metadata block, written so a reader can finish them hands-on.
-
-This is an **outline only**. Do not open a pull request against
-qnx/codelabs until the on-target steps have been walked for
-real (they are TODO today). Do not include QNX performance
-comparisons (QDL §4.6(i)).
-
-## Proposed metadata
-
-```
 id: verify-mldsa-update-qnx80-secpol
-title: Verify an ML-DSA update on QNX 8.0 with secpol
-summary: Build and run PQGate, a resource manager that verifies
-  an ML-DSA-65 signed firmware bundle and confines access with a
-  QNX security policy, on the official QEMU Quick Start image.
+title: Verify an ML-DSA-65 update on QNX 8.0 with a resource manager and secpol
+summary: Build PQGate, a QNX 8.0 resource manager that verifies ML-DSA-65 signed firmware bundles, enforces an anti-rollback counter, and confines access with a security policy, on the QSTI for QEMU.
 categories: Security, Getting Started
 tags: intermediate
 platforms: QEMU
@@ -27,139 +9,228 @@ featured: false
 status: draft
 authors: Tejas Chaudhari
 feedback_link: https://github.com/qnx/codelabs/issues
-```
 
-`id` must match the markdown filename when it is submitted
-upstream. Adjust `published` on the day of the PR.
+<!--
+DRAFT for a possible contribution to https://github.com/qnx/codelabs
+(format: markdown/<id>/<id>.md, metadata per markdown/markdown-template.md).
+NOT submitted. Do not open a pull request until (1) Tejas approves and
+(2) every on-target step below has been executed for real; steps marked
+TODO are untested because PQGate has not yet been built with qcc or run on
+QNX. No QNX performance comparisons (QDL 4.6(i)).
+-->
 
-## Learning outcome
+# Verify an ML-DSA-65 update on QNX 8.0 with a resource manager and secpol
 
-In about 60–90 minutes the reader will:
+## Overview
+Duration: 2:00
 
-- Get (or confirm) a QNX Everywhere SDP 8.0 install and boot the
-  QSTI in QEMU.
-- Cross-compile PQGate with `qcc` / CMake.
-- Sign a bundle with ML-DSA-65 on the host, submit a valid update
-  through `/dev/pqgate`, and see a mock ECU apply it.
-- Watch tampered, replayed, and wrong-key bundles fail, and see a
-  process typed `untrusted_t` denied by `secpol`.
+In this codelab you build and run **PQGate**: a resource manager at
+`/dev/pqgate` that checks a firmware bundle's **ML-DSA-65** (FIPS 204)
+signature, rejects replays with an older or equal rollback counter, and is
+reachable only by processes the security policy allows. A mock ECU process
+loads only what the gate has published.
 
-## Pages / steps
+You will:
 
-### 1. Introduction
+- sign update bundles on the development host with `pqsign`;
+- stage a deployment tree with `scripts/qnx-stage.sh`;
+- cross-compile PQGate with `qcc` and copy it to the QSTI in QEMU;
+- see a valid update accepted, and tampered, replayed, wrong-key and
+  truncated bundles rejected;
+- (optional) see a process typed `untrusted_t` denied by `secpol`.
 
-What PQGate is, why a resource manager (not a library call in the
-updater), and what “done” looks like. Link the repo, Apache-2.0,
-and an honest threat-model pointer (`SECURITY.md`). State that
-this is a demo, not production OTA.
+This is a hackathon demo, not a production OTA or secure-boot design
+(see `SECURITY.md` in the repository for the threat model and limits).
 
-### 2. System setup
+### What you'll need
 
-- Supported hosts (Windows 10/11 or Ubuntu 22.04 x86_64; no
-  macOS / ARM host).
-- Request the free non-commercial license at
-  https://www.qnx.com/getqnx and accept the QDL yourself.
-- Install QSC + SDP 8.0 (Conservative update policy) and the
-  `com.qnx.qnx800.quickstart.qemu` package. Point at
-  PQGate’s `docs/setup-qnx.md` rather than duplicating a
-  stale wizard.
-- `source ~/qnx800/qnxsdp-env.sh`, unpack the QSTI,
-  `mkqnximage --run`.
-- Confirm a shell and, if needed, the `random` service
-  (`/dev/urandom`).
+- A free non-commercial QNX SDP 8.0 licence:
+  [get a licence](https://www.qnx.com/getqnx) and
+  [how to get the licence](https://qnx.github.io/codelabs/get-non-commercial-qnx-license/).
+- QNX Software Center with SDP 8.0 and the
+  `com.qnx.qnx800.quickstart.qemu` package installed.
+- An Ubuntu 22.04/24.04 host, or Windows 11 with WSL2 Ubuntu
+  ([QSTI on QEMU with WSL](https://qnx.github.io/codelabs/qsti-qemu-on-wsl/)).
+- `cmake`, `git`, `python3` on the host.
+- The PQGate source: <https://github.com/tejaschaudhari131/pqgate> (Apache-2.0).
 
-**TODO:** Paste exact, run-once commands from a real install
-after Tejas has the SDP, including any QSTI copy/ssh quirks.
+## Set up the QSTI in QEMU
+Duration: 10:00
 
-### 3. Get the PQGate source and host tools
-
-- Clone the public repo (name TBD) or copy the tree.
-- Optional but recommended: build the **host** tools (`pqsign`,
-  and the Linux tests) so signing stays on the development
-  machine.
+Follow the official
+[QSTI for QEMU guide](https://www.qnx.com/developers/docs/qnxeverywhere/com.qnx.doc.target_images/topic/qsti_qemu/getting_started.html):
 
 ```bash
-cmake -S . -B build && cmake --build build
-./build/pqsign keygen --pk root.pk --sk root.sk
+cd ~/qnx800/images/qemu && ./unpack_qemu_image.sh
+source ~/qnx800/qnxsdp-env.sh
+cd ~/qnx800/images/qemu/qemu
+mkqnximage --run
 ```
 
-### 4. Cross-compile for the QEMU target
+Log in on the serial console as `root` (password `root`). In a second
+terminal, from the same folder, get the guest address:
+
+```bash
+mkqnximage --getip
+```
+
+Check that the entropy device exists (PQGate's key generation runs on the
+host, but the target should have the `random` service):
+
+```sh
+ls -l /dev/urandom      # if missing: random -t -p
+```
+
+## Build the host tools
+Duration: 5:00
+
+Signing stays on the development host, so build the host tree first:
+
+```bash
+git clone https://github.com/tejaschaudhari131/pqgate.git
+cd pqgate
+cmake -S . -B build && cmake --build build -j
+ctest --test-dir build --output-on-failure     # expect 5/5 passed
+```
+
+`ctest` runs the ML-DSA-65 / bundle unit tests, the host storyboard, a CLI
+regression, the staging tool, and a stub-header syntax check of the QNX
+resource-manager code.
+
+## Cross-compile PQGate for QNX
+Duration: 5:00
 
 ```bash
 source ~/qnx800/qnxsdp-env.sh
 cmake -S . -B build-qnx \
-  -DCMAKE_TOOLCHAIN_FILE=cmake/qnx.toolchain.cmake \
-  -DQNX_ARCH=x86_64
+  -DCMAKE_TOOLCHAIN_FILE=cmake/qnx.toolchain.cmake -DQNX_ARCH=x86_64
 cmake --build build-qnx
+file build-qnx/pqgate build-qnx/mock_ecu
 ```
 
-**TODO:** Confirm this is a clean `qcc` build; note any extra
-packages (`libsecpol`) or flags discovered on first try
-(`docs/qnx-compile-notes.md`).
+The toolchain file selects `qcc` with `-Vgcc_ntox86_64`, `-D_QNX_SOURCE`,
+and links `-lsocket -lsecpol`.
 
-### 5. Deploy onto the QSTI
+**TODO:** confirm a clean `qcc` build and add any fix discovered on the
+first real build (`docs/qnx-compile-notes.md`).
 
-Copy `pqgate`, `mock_ecu`, `policy/pqgate.policy`, and
-`root.pk` to the guest (scp/ftp or the IFS fragment in
-`qemu/`). Create `/etc/pqgate/trust` and `/var/pqgate`.
+## Stage and deploy
+Duration: 5:00
 
-**TODO:** Fill in the actual QSTI user, paths, and a copy
-command that was tested.
-
-### 6. Start the gate and the mock ECU
-
-Compile and push the policy (`secpolcompile`, `secpolpush`),
-then:
-
-```
-on -T pqgate_t /usr/bin/pqgate --trust /etc/pqgate/trust \
-    --state /var/pqgate --applied /var/pqgate/applied.bin
-on -T ecu_t /usr/bin/mock_ecu --applied /var/pqgate/applied.bin --loops 0
+```bash
+./scripts/qnx-stage.sh                 # -> ./stage-qnx and MANIFEST.txt
+grep 'target binaries' stage-qnx/MANIFEST.txt
 ```
 
-Show `/dev/pqgate` and the ECU loop ticking.
+The stage holds the public key, policy, startup fragment, buildfile
+fragment and five bundles: `good.pqg`, `good-v2.pqg`, `tampered.pqg`,
+`wrongkey.pqg`, `unsigned.pqg`. The private key stays in `./keys/` on the
+host.
 
-**TODO:** Record the exact `secpolpush` lines that work on the
-QSTI, and any extra abilities `secpolgenerate` reports.
-
-### 7. Accept a valid ML-DSA-65 update
-
-On the host, sign a small payload with `--counter 1`. On the
-target, as `updater_t`, write the bundle to `/dev/pqgate`.
-Expected: gate log `accepted update`; ECU “firmware published”
-and the loop still running.
-
-### 8. Reject bad bundles
-
-Repeat with a flipped byte, a replay of counter 1, and a bundle
-signed by a second key. Expected messages: signature
-verification failed, rollback counter rejected, unknown key id
-(or key id mismatch). The ECU must not apply them.
-
-### 9. See secpol deny an unauthorized process
-
-```
-on -T untrusted_t /bin/sh -c 'cat /tmp/good.pqg > /dev/pqgate'
+```bash
+IP=<guest ip>
+ssh root@$IP 'mkdir -p /data/pqgate'
+scp -rp stage-qnx/. root@$IP:/data/pqgate/
+ssh root@$IP 'chmod +x /data/pqgate/usr/bin/*; ldd /data/pqgate/usr/bin/pqgate'
 ```
 
-Expected: connect/open denied. One sentence on why
-(`allow updater_t pqgate_t : channel connect` is absent for
-`untrusted_t`).
+**TODO:** confirm the copy commands and paths on a real QSTI.
 
-**TODO:** Capture the exact errno / log line from QEMU.
+## Start the gate and the mock ECU
+Duration: 5:00
 
-### 10. What you built & next steps
+Use two ssh sessions on the guest. In both: `export P=/data/pqgate`.
 
-Recap the four QNX features (resource manager, message passing,
-security policy, abilities). Point to the threat model, the
-draft policy, and optional follow-ups (tighten with
-`secpolgenerate`, Raspberry Pi, host `scripts/demo.sh` as a
-no-hardware rehearsal). Remind readers not to publish QNX
-performance comparisons.
+Gate (foreground, so its log is visible):
 
-## Assets to add before an upstream PR
+```sh
+mkdir -p $P/var/pqgate
+$P/usr/bin/pqgate --device /dev/pqgate --trust $P/etc/pqgate/trust \
+    --state $P/var/pqgate --applied $P/var/pqgate/applied.bin
+```
 
-- Screenshots or a short clip of QEMU (once it runs).
-- Copy-pasteable commands that have been executed, not guessed.
-- A troubleshooting box (license delay, missing `/dev/urandom`,
-  `secpol_resmgr_attach` failure, `libsecpol` not on the image).
+Expected: `pqgate: attached /dev/pqgate (write a PQGate bundle, close to commit)`.
+
+Mock ECU:
+
+```sh
+$P/usr/bin/mock_ecu --applied $P/var/pqgate/applied.bin --loops 0
+```
+
+Expected: `mock_ecu: control loop starting ...` and periodic
+`tick N safety loop running` lines.
+
+## Accept a valid update
+Duration: 5:00
+
+In a third guest session:
+
+```sh
+cd $P/tmp/updates
+cat good.pqg > /dev/pqgate
+```
+
+Expected: the gate logs `pqgate: accepted update (3381 bytes)` and the ECU
+reports that the published firmware is being applied.
+
+**TODO:** paste the real log lines from QEMU.
+
+## Reject bad updates
+Duration: 5:00
+
+```sh
+cat tampered.pqg > /dev/pqgate    # rejected update: signature verification failed
+cat good.pqg     > /dev/pqgate    # rejected update: rollback counter rejected
+cat wrongkey.pqg > /dev/pqgate    # rejected update: unknown key id
+cat unsigned.pqg > /dev/pqgate    # rejected update: malformed bundle
+```
+
+The ECU loop keeps ticking through all rejections.
+
+**TODO:** confirm each message on QNX.
+
+## (Optional) Deny an untrusted process with secpol
+Duration: 15:00
+
+Compile the policy as mutable on the host, then ship it in a **separate,
+disposable** image at `/proc/boot/secpol.bin` (`secpolpush` reads the policy
+from that path). See `docs/fast-path-qnx.md`, Step 8.
+
+```bash
+secpolcompile -m -o secpol.bin policy/pqgate.policy
+```
+
+Then start the gate as `pqgate_t` and try, from the guest:
+
+```sh
+on -T updater_t   /bin/sh -c 'cat $P/tmp/updates/good-v2.pqg > /dev/pqgate'
+on -T untrusted_t /bin/sh -c 'cat $P/tmp/updates/good-v2.pqg > /dev/pqgate'
+```
+
+Expected: the updater is accepted; `untrusted_t` cannot connect because the
+policy has `allow updater_t pqgate_t : channel connect;` but no rule for
+`untrusted_t`.
+
+**TODO:** this has not been run; capture the exact error and any missing
+abilities reported (`secpolgenerate`).
+
+## Congratulations
+Duration: 2:00
+
+You built a QNX resource manager that verifies post-quantum signatures,
+enforces anti-rollback, and (optionally) is confined by a security policy.
+
+Next steps:
+
+- tighten the policy with `secpolgenerate` / `secpolmonitor`;
+- try the `aarch64le` build on a Raspberry Pi 5 QSTI;
+- read `SECURITY.md` for what this demo does not protect against.
+
+Do not publish performance comparisons of QNX (QDL 4.6(i)).
+
+## Before an upstream pull request
+
+- Replace every **TODO** with output captured from a real QNX 8.0 run.
+- Add screenshots of the QEMU console.
+- Set `published` to the publication date and keep `status: draft` until then.
+- Tejas must approve opening the PR (it is posted under his GitHub account).
