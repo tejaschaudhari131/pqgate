@@ -13,6 +13,8 @@ CMakeUserPresets.json
 *.sk
 *.applied
 /keys/
+/stage-qnx/
+*.pk
 /state/
 /data/
 /tmp-test/

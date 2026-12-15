@@ -1,138 +1,195 @@
-# Devpost write-up (draft)
+# PQGate — Devpost submission text (final)
 
-Fill this into the Devpost project form before Submit. Claims about
-**running on a QNX 8.0 target** are marked TODO and must stay that
-way until the SDP is installed and the QEMU demo is actually run.
-Do not add performance comparisons of QNX (QDL §4.6(i)). This draft
-uses only statements that are true of the local repository as of
-21 November 2026.
+Copy each section into the matching field of the Devpost "Enter a
+Submission" form. Everything below is true of the repository as of
+14 Dec 2026. Two paths:
 
-Suggested title: **PQGate — a post-quantum update gateway on QNX 8.0**
-Suggested track: Automotive & Mobility (confirm on Devpost).
+- **Path A — QEMU run recorded** (PQGate compiled with `qcc` and run on
+  the QSTI): use the **[A]** blocks, category **Automotive & Mobility**.
+- **Path B — Linux fallback** (no QNX session recorded): use the
+  **[B]** blocks, category **Developer Tooling & Host Tools**. Do not
+  claim PQGate ran on QNX.
 
-## Inspiration
+Rules reminders: public repo with a license file shown in the About
+section; build/run instructions naming QNX version, target and
+toolchain (README "QNX 8.0 build and run"); public YouTube video under
+3 minutes with no third-party music; no QNX performance comparisons
+(QDL §4.6(i)).
 
-QNX already sits in front of a lot of vehicle and industrial
-software, and those systems will still need to take updates after
-classical public-key signatures are retired. The QNX Global
-Hackathon is a chance to put a FIPS 204 signature check in the
-place QNX is good at — a resource manager, behind a security
-policy — instead of burying crypto inside the updater or the
-control loop. The project also draws on prior work in
-post-quantum cryptography (ML-DSA / Dilithium), with a tight
-scope: accept or reject a signed bundle, honestly.
+---
 
-## What it does
+## Project name
 
-PQGate is a signed-update gateway:
+PQGate
 
-1. `pqsign` (on the development host) generates an ML-DSA-65 key
-   pair and wraps a firmware or config blob as a versioned bundle
-   (header, rollback counter, key id, payload, 3309-byte
-   signature).
-2. `pqgate` verifies the bundle against a directory of trusted
-   public keys, rejects tampering, unknown or wrong keys, and
-   rollback, and only then publishes the payload.
-3. `mock_ecu` is a dummy control process. It never checks a
-   signature; it only loads what the gate has published, and its
-   loop keeps running when an update is rejected.
+## Elevator pitch (Devpost limit: 200 characters)
 
-On Linux, this path is already end-to-end: a Unix-socket daemon
-stands in for `/dev/pqgate`, and an auth token stands in for a
-`secpol` connect allow. A single script, `scripts/demo.sh`,
-accepts a valid update and rejects tampered, replayed, wrong-key,
-unsigned, and unauthorized requests.
+Post-quantum (ML-DSA-65) signed updates for QNX 8.0: a policy-confined
+resource manager verifies every bundle and blocks rollback before an
+ECU ever sees it.
 
-**TODO (QNX target):** On QNX 8.0, `pqgate` is written as a
-resource manager at `/dev/pqgate` using `secpol_resmgr_attach`,
-with a draft policy (`policy/pqgate.policy`) that grants
-`pathspace` and `allow_attach` only to `pqgate_t`, and channel
-connect only to `updater_t` and `ecu_t`. This has been
-syntax-checked against documented APIs but **has not yet been
-compiled with `qcc` or run on QEMU**.
+*(157 characters)*
 
-## How we built it
+## Category
 
-The crypto is a vendored, portable C99 ML-DSA-65 from PQClean’s
-`clean` implementation (CC0), plus SHAKE256, with our own
-`randombytes` (Linux `getrandom`, otherwise `/dev/urandom`). A
-full liboqs port was rejected for the MVP: there is no official
-QNX port, and liboqs CMake is awkward to cross-compile (host CPU
-feature probes, `getrandom`, size). See `docs/feasibility.md`.
+- [A] Automotive & Mobility
+- [B] Developer Tooling & Host Tools
 
-The rest is C99 + CMake. The host build and tests run without the
-QNX SDP. The same `pqgate_accept_bundle()` function is called from
-`pqgate --check`, the POSIX socket daemon, and the QNX
-resource-manager `io_close_ocb` handler (`#ifdef __QNX__`). A
-CMake toolchain file is ready for `qcc` (`x86_64` or
-`aarch64le`) once the SDP is installed.
+## Repository URL
 
-## QNX features used
+https://github.com/tejaschaudhari131/pqgate
 
-Designed (and implemented in source) for the “Best Use of
-QNX-specific Technologies” criteria:
+## Video URL
 
-- **Resource manager** at `/dev/pqgate` (`secpol_resmgr_attach`,
-  extended OCB, chunked `io_write`, commit on close).
-- **Native message passing** — a client `write()` is an `_IO_WRITE`
-  message to the gate’s channel; the updater and the gate do not
-  share an address space for the verify step.
-- **Security policy language** — types, `allow_attach`, channel
-  connect, and `mount_point` rules in `policy/pqgate.policy`.
-- **procnto abilities** — `pathspace` (and a documented
-  `PUBLIC_CHANNEL` request) so only the gate attaches that name.
+(paste the public YouTube link)
 
-**TODO:** Confirm each of the above on a QSTI-for-QEMU boot, with
-`on -T untrusted_t` actually denied by a pushed policy.
+## Codelab / tutorial URL (Best Codelab bonus — optional)
 
-## Challenges
+Leave blank unless a finished codelab is published. The outline in
+`docs/codelab-draft.md` is not finished.
 
-- Shipping a PQC signature without pulling all of liboqs onto a
-  toolchain we did not yet have.
-- Designing a QNX resource manager so it is likely to compile
-  first try, with only public 8.0 docs and no `qcc` on the
-  machine (see `docs/qnx-compile-notes.md`).
-- Giving a faithful host demo of “unauthorized client denied”
-  without pretending a Unix-socket token is `secpol`.
-- Staying inside QDL §4.6(i): no published performance bake-offs.
+---
 
-## Accomplishments that we're proud of
+## About the project (Markdown field)
 
-- A real ML-DSA-65 sign/verify path with 31 unit checks: valid
-  accept, tamper, rollback, wrong key, trust store, persisted
-  counter.
-- A single host storyboard (`scripts/demo.sh`) that starts the
-  gate and the mock ECU, accepts a valid update, rejects the
-  failure cases, denies an unauthorized client, and leaves the
-  ECU loop running.
-- A documented, time-boxed crypto decision and an honest “not
-  yet on QNX” status, rather than a README-only resource manager.
+### Inspiration
 
-## What we learned
+QNX sits under vehicle, medical and industrial software that will keep
+receiving updates long after classical public-key signatures (RSA,
+ECDSA) are retired because of quantum attacks. NIST standardised
+ML-DSA (FIPS 204) in 2024. I wanted to put a post-quantum signature
+check in the place QNX is good at — a dedicated resource manager behind
+a security policy — instead of burying crypto inside the updater or the
+control loop. My earlier research includes a survey of post-quantum
+cryptography, so this was a chance to turn that into running code with
+a deliberately tight scope.
 
-Portable C and a narrow algorithm beat a large PQC library when
-the deadline is weeks and the RTOS SDK is not in place yet. QNX
-security is more than Unix permissions: types, `allow_attach`,
-and abilities are the story. Host-first development let us lock
-the bundle format and the reject reasons before touching QEMU.
+### What it does
 
-## What's next
+PQGate is a signed-update gateway with three parts:
 
-1. **TODO:** Accept the QNX Everywhere license, install SDP 8.0,
-   boot the QSTI in QEMU, and cross-compile with `qcc`.
-2. **TODO:** Deploy the gate, push the policy, and record the
-   sub-3-minute video from a real target session.
-3. Tighten the policy with `secpolgenerate` after a first boot.
-4. Optional: a second attach for `/dev/pqgate-applied`, a Pi 4/5
-   recording, and a finished QNX Codelab (see
-   `docs/codelab-draft.md`).
+1. **`pqsign`** (development host) generates an ML-DSA-65 key pair and
+   wraps a firmware or configuration blob into a versioned bundle:
+   header, monotonic rollback counter, key id (SHAKE256 of the public
+   key), payload, and a 3,309-byte ML-DSA-65 signature.
+2. **`pqgate`** verifies a bundle against a trust store of public keys
+   and rejects tampering, unknown keys, truncated/unsigned input and
+   rollback/replay. Only then does it publish the payload.
+3. **`mock_ecu`** is a stand-in control loop. It never verifies
+   anything; it only loads what the gate has published, and its loop
+   keeps running when an update is rejected.
+
+**`scripts/qnx-stage.sh`** is the host-side deployment tool: it signs
+the update bundles (valid, next-version, tampered, wrong-key,
+unsigned), verifies each one on the host against the staged trust key,
+and lays out a QNX target tree — public key, security policy, startup
+script with `on -T` type launches, and an `mkifs` buildfile fragment —
+plus a manifest with sizes and hashes. The private key never enters the
+staged tree.
+
+On QNX 8.0, `pqgate` is a resource manager at `/dev/pqgate`. An
+updater `write()`s a bundle to it (native message passing); the gate
+verifies on close. The security policy (`policy/pqgate.policy`) gives
+only `pqgate_t` the right to attach that name and the `pathspace`
+ability, and allows only `updater_t` and `ecu_t` to connect, so a
+process running as `untrusted_t` cannot reach the gate at all.
+
+**[A]** In the video, PQGate runs on QNX 8.0 in the QSTI for QEMU: a
+valid update is accepted, tampered / replayed / wrong-key bundles are
+rejected, and an `untrusted_t` process is denied by the pushed policy
+while the mock ECU keeps running. *(Only keep this paragraph if that is
+exactly what the recording shows; edit it to match.)*
+
+**[B]** Status, stated plainly: the whole accept/reject path runs end
+to end on Linux today (`scripts/demo.sh`, where a Unix socket stands in
+for `/dev/pqgate` and an auth token stands in for the `secpol` connect
+rule). The QNX resource-manager code is written against the SDP 8.0
+documentation and syntax-checked against stub headers, but it has not
+yet been compiled with `qcc` or run on a QNX target. The repo contains
+the toolchain file, policy, startup and buildfile fragments, and a
+staging tool so that step is mechanical once the SDP is installed.
+
+### How I built it
+
+- **C99 + CMake.** The host build and all tests run without the QNX SDP;
+  `cmake/qnx.toolchain.cmake` targets `qcc` (`gcc_ntox86_64` or
+  `gcc_ntoaarch64le`) with `-D_QNX_SOURCE`, `-lsocket` and `-lsecpol`.
+- **Crypto:** a vendored, portable C99 ML-DSA-65 from PQClean's `clean`
+  implementation (CC0) plus SHAKE256 — no assembly, no threads — with my
+  own `randombytes` that uses the QNX `random` service via
+  `/dev/urandom` (Linux uses `getrandom`). I chose this over porting
+  liboqs: there is no official liboqs port for QNX, and its CMake
+  cross-compile path pulls in host CPU-feature probes
+  (`docs/feasibility.md`).
+- **One verify path everywhere.** `pqgate_accept_bundle()` is called by
+  `pqgate --check`, the Linux socket daemon, and the QNX resource
+  manager's `io_close_ocb` handler, so the host tests exercise the same
+  logic the target runs.
+- **Tests:** 5 CTest targets — 35 unit checks on sign/verify, tamper,
+  rollback, wrong key, trust store and persisted counter; the end-to-end
+  storyboard; a CLI regression; the QNX staging tool; and a syntax check
+  of the QNX path.
+
+### Where to verify the QNX connection
+
+| QNX facility | Where |
+| --- | --- |
+| Resource manager `/dev/pqgate` | `src/pqgate/resmgr.c` — `dispatch_create_channel`, `iofunc_attr_init`, extended OCB, chunked `io_write`, verify-and-commit in `io_close_ocb` |
+| Security policy | `secpol_resmgr_attach()` in `resmgr.c`; `policy/pqgate.policy` (types, `allow_attach`, `channel connect`, `mount_point`); `on -T` launches in `qemu/startup.sh.fragment` |
+| procnto abilities | `procmgr_ability()` for `PROCMGR_AID_PATHSPACE` / `PROCMGR_AID_PUBLIC_CHANNEL` in `resmgr.c` |
+| Boot image | `qemu/buildfile.fragment`, generated `stage-qnx/pqgate.build` |
+| Toolchain | `cmake/qnx.toolchain.cmake` |
+| Host tool output for QNX | `scripts/qnx-stage.sh` → `stage-qnx/` + `MANIFEST.txt` |
+
+### Challenges I ran into
+
+- Getting a post-quantum signature onto an RTOS without dragging in a
+  large crypto library and its cross-compile problems.
+- Writing a QNX resource manager from the public 8.0 docs so it has a
+  good chance of compiling first time; the open questions are listed
+  honestly in `docs/qnx-compile-notes.md`.
+- Showing "unauthorized client denied" on the Linux host without
+  pretending a socket token is `secpol`.
+- Staying inside the QNX Development License: no published performance
+  comparisons.
+
+### Accomplishments that I'm proud of
+
+- A real ML-DSA-65 sign/verify path with an explicit bundle format and
+  anti-rollback, covered by 35 unit checks.
+- A single storyboard script that accepts a valid update, rejects four
+  kinds of bad input, denies an unauthorized client, and shows the ECU
+  loop never stops.
+- A host tool that turns "sign an update" into a ready-to-deploy QNX
+  tree, keeping the private key off the target.
+- Clear separation of what runs today and what still needs a QNX target.
+
+### What I learned
+
+Portable C and one narrow algorithm beat a big PQC library when the RTOS
+SDK is not on the machine yet. QNX security is more than Unix
+permissions: types, `allow_attach`, channel-connect rules and procnto
+abilities are what make "only the gate can accept an update" enforceable.
+Building host-first let me lock the bundle format and every reject reason
+before touching the target.
+
+### What's next
+
+- **[B]** Compile with `qcc` on SDP 8.0, boot the QSTI in QEMU, push the
+  policy, and record the target demo.
+- Tighten the policy with `secpolgenerate` after a first boot.
+- Add the second attach (`/dev/pqgate-applied`) and a Raspberry Pi 5
+  bench demo.
+- Finish the codelab for `qnx/codelabs`.
 
 ## Built with
 
-- C99, CMake
-- Vendored PQClean ML-DSA-65 (`clean`) and FIPS 202 SHAKE
-- QNX SDP 8.0 resource-manager, `secpol`, and `procmgr_ability`
-  APIs (source-level; **TODO: qcc / QEMU**)
-- QEMU / QSTI (planned target; official path documented in
-  `docs/setup-qnx.md`)
-- Apache License 2.0 (project); CC0 (vendored PQClean subset)
+c, cmake, ml-dsa, fips-204, pqclean, qnx, qnx-sdp-8.0, qnx-secpol,
+qnx-resource-manager, qemu, bash, python
+
+## Significantly updated during the Submission Period?
+
+New project: the first commit is 20 Nov 2026, after the 2 Nov 2026
+start of the Submission Period. All code was written during the
+hackathon (the vendored PQClean files are third-party, CC0, credited in
+`NOTICE`).
